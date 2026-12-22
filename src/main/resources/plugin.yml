@@ -6,9 +6,12 @@ depend: [Bolt]
 commands:
   bolthighlight:
     description: Highlights nearby protected blocks through walls
-    usage: /<command> [radius|clear]
+    usage: /<command> [all] [radius] | /<command> clear
     permission: bolthighlight.use
 permissions:
   bolthighlight.use:
+    description: Allows highlighting your own nearby protections
+    default: true
+  bolthighlight.all:
     description: Allows highlighting all nearby protections, including those of other players
     default: op
