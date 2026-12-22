@@ -17,80 +17,96 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.util.Transformation;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import org.popcraft.bolt.BoltAPI;
+import org.popcraft.bolt.protection.BlockProtection;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
- * A set of blocks highlighted for one player.
+ * A set of protections highlighted for one player.
  */
 final class Highlight {
-    private static final Color GLOW_COLOR = Color.fromRGB(0x55FF55);
     // The copy is slightly smaller than the real block, so that the real block hides it. At full size, z-fighting occurs.
     private static final float SCALE = 0.998f;
 
     private final Plugin plugin;
+    private final BoltAPI bolt;
     private final Player viewer;
     // The client skips entities in chunk sections it hasn't built.
     // So all displays are spawned at the player, and are translated to where the block is.
     private final Location anchor;
-    private final Map<Block, BlockDisplay> displays = new LinkedHashMap<>();
+    private final Function<BlockProtection, Color> colors;
+    private final List<BlockProtection> protections;
+    private final Map<Block, BlockDisplay> displays = new HashMap<>();
     private int ticksLeft;
 
-    Highlight(Plugin plugin, Player viewer, int durationTicks) {
+    /**
+     * @param colors color of a protection, or null if it shouldn't be highlighted
+     */
+    Highlight(Plugin plugin, BoltAPI bolt, Player viewer, Collection<BlockProtection> protections, Function<BlockProtection, Color> colors, int durationTicks) {
         this.plugin = plugin;
+        this.bolt = bolt;
         this.viewer = viewer;
         this.anchor = viewer.getEyeLocation().getBlock().getLocation();
+        this.protections = new ArrayList<>(protections);
+        this.colors = colors;
         this.ticksLeft = durationTicks;
+        refresh();
     }
 
     /**
-     * Highlights the block, along with its other half if it has one.
-     */
-    void add(Block block) {
-        if (isGone(block)) {
-            return;
-        }
-        addSingle(block);
-        final Block otherHalf = otherHalf(block);
-        if (otherHalf != null) {
-            addSingle(otherHalf);
-        }
-    }
-
-    int size() {
-        return displays.size();
-    }
-
-    /**
-     * Makes the displays match the current state of the blocks.
-     *
+     * @param ticks how many ticks have passed since the last call
      * @return false if the highlight has expired
      */
-    boolean tick() {
-        if (--ticksLeft <= 0) {
+    boolean tick(int ticks) {
+        ticksLeft -= ticks;
+        if (ticksLeft <= 0) {
             return false;
         }
-        final List<Block> changed = new ArrayList<>();
-        displays.entrySet().removeIf(entry -> {
-            final Block block = entry.getKey();
-            final BlockDisplay display = entry.getValue();
-            if (!isLoaded(block) || block.getBlockData().equals(display.getBlock())) {
-                return false;
-            }
-            if (isGone(block)) {
-                display.remove();
+        refresh();
+        return true;
+    }
+
+    /**
+     * Makes the displays match the current state of the protections and their blocks.
+     */
+    private void refresh() {
+        final Map<Block, Color> wanted = new HashMap<>();
+        protections.removeIf(protection -> {
+            // Bolt updates the position of this same object when a protection moves
+            final Block block = anchor.getWorld().getBlockAt(protection.getX(), protection.getY(), protection.getZ());
+            final BlockProtection current = bolt.loadProtection(block);
+            // A different protection means that the block was replaced
+            if (current == null || !current.getId().equals(protection.getId())) {
                 return true;
             }
-            update(display, block);
-            changed.add(block);
+            final Color color = colors.apply(current);
+            if (color == null) {
+                return true;
+            }
+            if (isLoaded(block) && !isGone(block)) {
+                wanted.put(block, color);
+                final Block otherHalf = otherHalf(block);
+                if (otherHalf != null) {
+                    // The other half may have its own protection
+                    wanted.putIfAbsent(otherHalf, color);
+                }
+            }
             return false;
         });
-        // A single chest may have become a double chest
-        changed.forEach(this::add);
-        return true;
+        displays.entrySet().removeIf(entry -> {
+            if (wanted.containsKey(entry.getKey()) || !isLoaded(entry.getKey())) {
+                return false;
+            }
+            entry.getValue().remove();
+            return true;
+        });
+        wanted.forEach(this::show);
     }
 
     void remove() {
@@ -98,15 +114,22 @@ final class Highlight {
         displays.clear();
     }
 
-    private void addSingle(Block block) {
-        if (displays.containsKey(block)) {
+    private void show(Block block, Color color) {
+        final BlockDisplay existing = displays.get(block);
+        if (existing != null) {
+            if (!block.getBlockData().equals(existing.getBlock())) {
+                update(existing, block);
+            }
+            if (!color.equals(existing.getGlowColorOverride())) {
+                existing.setGlowColorOverride(color);
+            }
             return;
         }
         final BlockDisplay display = anchor.getWorld().spawn(anchor, BlockDisplay.class, spawn -> {
             spawn.setVisibleByDefault(false);
             spawn.setPersistent(false);
             spawn.setGlowing(true);
-            spawn.setGlowColorOverride(GLOW_COLOR);
+            spawn.setGlowColorOverride(color);
             update(spawn, block);
         });
         viewer.showEntity(plugin, display);
@@ -137,11 +160,11 @@ final class Highlight {
         return block - anchor + (center + 0.5f - block) * (1 - SCALE);
     }
 
-    private static boolean isLoaded(Block block) {
+    static boolean isLoaded(Block block) {
         return block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4);
     }
 
-    private static boolean isGone(Block block) {
+    static boolean isGone(Block block) {
         return block.isEmpty() || block.isLiquid();
     }
 
