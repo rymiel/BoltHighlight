@@ -1,0 +1,14 @@
+name: BoltHighlight
+version: '${version}'
+main: space.rymiel.bh.BoltHighlight
+api-version: '26.1'
+depend: [Bolt]
+commands:
+  bolthighlight:
+    description: Highlights nearby protected blocks through walls
+    usage: /<command> [radius|clear]
+    permission: bolthighlight.use
+permissions:
+  bolthighlight.use:
+    description: Allows highlighting all nearby protections, including those of other players
+    default: op

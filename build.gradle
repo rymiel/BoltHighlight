@@ -1,0 +1,42 @@
+plugins {
+    id 'java'
+}
+
+group = 'space.rymiel'
+version = '1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc-repo'
+        url = 'https://repo.papermc.io/repository/maven-public/'
+    }
+    maven {
+        name = 'codemc-repo'
+        url = 'https://repo.codemc.io/repository/maven-public/'
+    }
+}
+
+dependencies {
+    // Versions below 26.1 suffer from MC-259954 which makes this plugin impossible
+    compileOnly('io.papermc.paper:paper-api:26.1.2.build.+')
+    compileOnly('org.popcraft:bolt-bukkit:1.2.38')
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+processResources {
+    def props = [version: version]
+    inputs.properties props
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') {
+        expand props
+    }
+}
