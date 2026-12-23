@@ -8,12 +8,12 @@ This plugin depends on [Bolt](https://modrinth.com/plugin/bolt).
 
 ## Usage
 
-/bolthightlight [radius] - Highlight your own protections  
-/bolthightlight all [radius] - Highlight everyone's protections  
-/bolthightlight player <names...> [radius] - Highlight protections of specific players  
-/bolthightlight live [all|player ...] [radius] - Keep highlighting as you move  
-/bolthightlight legend - Show what the colors mean  
-/bolthightlight clear - Turn off the highlight  
+/bolthighlight [radius] - Highlight your own protections  
+/bolthighlight all [radius] - Highlight everyone's protections  
+/bolthighlight player <names...> [radius] - Highlight protections of specific players  
+/bolthighlight live [all|player ...] [radius] - Keep highlighting as you move  
+/bolthighlight legend - Show what the colors mean  
+/bolthighlight clear - Turn off the highlight  
 
 /bolthighlight can be replaced with the alias /bh
 
