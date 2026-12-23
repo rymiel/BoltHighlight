@@ -21,11 +21,9 @@ import org.popcraft.bolt.BoltAPI;
 import org.popcraft.bolt.protection.BlockProtection;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 
 /**
  * A set of protections highlighted for one player.
@@ -34,29 +32,48 @@ final class Highlight {
     // The copy is slightly smaller than the real block, so that the real block hides it. At full size, z-fighting occurs.
     private static final float SCALE = 0.998f;
 
+    // Displays aren't rendered when the player is too far from the anchor, 64 blocks by default
+    private static final int MAX_ANCHOR_DISTANCE = 16;
+
+    // How long displays at the previous anchor stay, to avoid flickering while the client gets the new ones
+    private static final int REPLACED_TICKS = 5;
+
     private final Plugin plugin;
     private final BoltAPI bolt;
+    private final Scanner scanner;
     private final Player viewer;
+    private final Query query;
+    private final long lifetimeTicks;
+    private final Map<Block, BlockDisplay> displays = new HashMap<>();
+    // Displays at the previous anchor
+    private final List<BlockDisplay> replaced = new ArrayList<>();
     // The client skips entities in chunk sections it hasn't built.
     // So all displays are spawned at the player, and are translated to where the block is.
-    private final Location anchor;
-    private final Function<BlockProtection, Color> colors;
-    private final List<BlockProtection> protections;
-    private final Map<Block, BlockDisplay> displays = new HashMap<>();
-    private int ticksLeft;
+    private Location anchor;
+    private Scanner.Result result;
+    private List<BlockProtection> protections;
+    private long ticksLeft;
+    private int replacedTicksLeft;
 
     /**
-     * @param colors color of a protection, or null if it shouldn't be highlighted
+     * @param lifetimeTicks how long until the highlight expires, or until it looks for protections again if it's live
      */
-    Highlight(Plugin plugin, BoltAPI bolt, Player viewer, Collection<BlockProtection> protections, Function<BlockProtection, Color> colors, int durationTicks) {
+    Highlight(Plugin plugin, BoltAPI bolt, Scanner scanner, Player viewer, Query query, long lifetimeTicks) {
         this.plugin = plugin;
         this.bolt = bolt;
+        this.scanner = scanner;
         this.viewer = viewer;
-        this.anchor = viewer.getEyeLocation().getBlock().getLocation();
-        this.protections = new ArrayList<>(protections);
-        this.colors = colors;
-        this.ticksLeft = durationTicks;
-        refresh();
+        this.query = query;
+        this.lifetimeTicks = lifetimeTicks;
+        rescan();
+    }
+
+    boolean isLive() {
+        return query.live();
+    }
+
+    Scanner.Result result() {
+        return result;
     }
 
     /**
@@ -64,18 +81,50 @@ final class Highlight {
      * @return false if the highlight has expired
      */
     boolean tick(int ticks) {
+        replacedTicksLeft -= ticks;
+        if (replacedTicksLeft <= 0) {
+            replaced.forEach(BlockDisplay::remove);
+            replaced.clear();
+        }
         ticksLeft -= ticks;
-        if (ticksLeft <= 0) {
+        if (ticksLeft > 0) {
+            refresh();
+            return true;
+        }
+        // Permissions may have changed since the highlight was started
+        if (!isLive() || !query.isAllowed(viewer)) {
             return false;
         }
-        refresh();
+        rescan();
         return true;
+    }
+
+    /**
+     * Highlights the protections that are around the player now.
+     */
+    void rescan() {
+        ticksLeft = lifetimeTicks;
+        result = scanner.scan(viewer, query);
+        protections = new ArrayList<>(result.protections());
+        final Location location = viewer.getEyeLocation().getBlock().getLocation();
+        if (anchor == null || !anchor.getWorld().equals(location.getWorld()) || anchor.distanceSquared(location) > MAX_ANCHOR_DISTANCE * MAX_ANCHOR_DISTANCE) {
+            // Moving the existing displays would show them in the wrong place until the client's next tick
+            anchor = location;
+            replaced.addAll(displays.values());
+            displays.clear();
+            replacedTicksLeft = REPLACED_TICKS;
+        }
+        refresh();
     }
 
     /**
      * Makes the displays match the current state of the protections and their blocks.
      */
     private void refresh() {
+        if (!isLoaded(anchor.getBlock())) {
+            // The player teleported away
+            return;
+        }
         final Map<Block, Color> wanted = new HashMap<>();
         protections.removeIf(protection -> {
             // Bolt updates the position of this same object when a protection moves
@@ -85,7 +134,7 @@ final class Highlight {
             if (current == null || !current.getId().equals(protection.getId())) {
                 return true;
             }
-            final Color color = colors.apply(current);
+            final Color color = result.colors().apply(current);
             if (color == null) {
                 return true;
             }
@@ -100,7 +149,7 @@ final class Highlight {
             return false;
         });
         displays.entrySet().removeIf(entry -> {
-            if (wanted.containsKey(entry.getKey()) || !isLoaded(entry.getKey())) {
+            if (wanted.containsKey(entry.getKey())) {
                 return false;
             }
             entry.getValue().remove();
@@ -112,11 +161,14 @@ final class Highlight {
     void remove() {
         displays.values().forEach(BlockDisplay::remove);
         displays.clear();
+        replaced.forEach(BlockDisplay::remove);
+        replaced.clear();
     }
 
     private void show(Block block, Color color) {
         final BlockDisplay existing = displays.get(block);
-        if (existing != null) {
+        // It's gone if the chunk of the anchor was unloaded
+        if (existing != null && existing.isValid()) {
             if (!block.getBlockData().equals(existing.getBlock())) {
                 update(existing, block);
             }

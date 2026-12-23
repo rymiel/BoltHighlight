@@ -1,0 +1,14 @@
+# How long non-live highlights stay before fading, in seconds.
+duration: 30
+
+# How far from the player to highlight protections, in blocks.
+default-radius: 32
+max-radius: 64
+
+# How often live highlights look for nearby protections again, in seconds.
+# Lower values are more seamless, but can cause worse performance.
+live-interval: 2
+
+# How often highlights update when a highlighted block changes, in ticks (20 per second).
+# Lower values are more seamless, but can cause worse performance.
+tick-interval: 5

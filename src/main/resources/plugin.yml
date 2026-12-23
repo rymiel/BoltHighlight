@@ -6,7 +6,14 @@ depend: [Bolt]
 commands:
   bolthighlight:
     description: Highlights nearby protected blocks through walls
-    usage: /<command> [all|players...] [radius] | /<command> clear
+    aliases: [bh]
+    usage: |
+      /<command> [radius] - Highlight your own protections
+      /<command> all [radius] - Highlight everyone's protections
+      /<command> player <names...> [radius] - Highlight protections of specific players
+      /<command> live [all|player ...] [radius] - Keep highlighting as you move
+      /<command> legend - Show what the colors mean
+      /<command> clear - Turn off the highlight
     permission: bolthighlight.use
 permissions:
   bolthighlight.use:
@@ -14,4 +21,7 @@ permissions:
     default: true
   bolthighlight.all:
     description: Allows highlighting all nearby protections, including those of other players
+    default: op
+  bolthighlight.live:
+    description: Allows live highlights, which stay active until turned off
     default: op
