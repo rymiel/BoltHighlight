@@ -2,7 +2,9 @@ image: gradle:9-jdk25-alpine
 
 build:
   stage: build
-  script: gradle build
+  script:
+    - gradle build
+    - cp build/libs/BoltHighlight-*.jar ./
   artifacts:
     paths:
-      - build/libs/BoltHighlight-*.jar
+      - ./BoltHighlight-*.jar
