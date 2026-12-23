@@ -1,4 +1,5 @@
 name: BoltHighlight
+author: rymiel
 version: '${version}'
 main: space.rymiel.bh.BoltHighlight
 api-version: '26.1'
