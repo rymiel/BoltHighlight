@@ -85,12 +85,12 @@ final class HighlightCommand implements TabExecutor {
             player.sendMessage(Component.text("Please wait a moment before highlighting again"));
             return true;
         }
-        start(player, new Query(scope, owners, radius, live));
+        final Query query = new Query(scope, owners, radius, live);
+        plugin.start(player, query, result -> sendStarted(player, query, result));
         return true;
     }
 
-    private void start(Player player, Query query) {
-        final Scanner.Result result = plugin.start(player, query);
+    private void sendStarted(Player player, Query query, Scanner.Result result) {
         final boolean own = query.scope() == Query.Scope.OWN;
         if (query.live()) {
             player.sendMessage(Component.text()

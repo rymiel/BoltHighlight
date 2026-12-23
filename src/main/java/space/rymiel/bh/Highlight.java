@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * A set of protections highlighted for one player.
@@ -44,6 +45,7 @@ final class Highlight {
     private final Player viewer;
     private final Query query;
     private final long lifetimeTicks;
+    private final Consumer<Scanner.Result> onStart;
     private final Map<Block, BlockDisplay> displays = new HashMap<>();
     // Displays at the previous anchor
     private final List<BlockDisplay> replaced = new ArrayList<>();
@@ -52,19 +54,24 @@ final class Highlight {
     private Location anchor;
     private Scanner.Result result;
     private List<BlockProtection> protections;
+    // Results of any scan before this one are ignored
+    private int latestScan;
+    private boolean scanning;
     private long ticksLeft;
     private int replacedTicksLeft;
 
     /**
      * @param lifetimeTicks how long until the highlight expires, or until it looks for protections again if it's live
+     * @param onStart       called once the first scan is done
      */
-    Highlight(Plugin plugin, BoltAPI bolt, Scanner scanner, Player viewer, Query query, long lifetimeTicks) {
+    Highlight(Plugin plugin, BoltAPI bolt, Scanner scanner, Player viewer, Query query, long lifetimeTicks, Consumer<Scanner.Result> onStart) {
         this.plugin = plugin;
         this.bolt = bolt;
         this.scanner = scanner;
         this.viewer = viewer;
         this.query = query;
         this.lifetimeTicks = lifetimeTicks;
+        this.onStart = onStart;
         rescan();
     }
 
@@ -72,6 +79,9 @@ final class Highlight {
         return query.live();
     }
 
+    /**
+     * @return null if the first scan isn't done yet
+     */
     Scanner.Result result() {
         return result;
     }
@@ -86,8 +96,13 @@ final class Highlight {
             replaced.forEach(BlockDisplay::remove);
             replaced.clear();
         }
-        ticksLeft -= ticks;
-        if (ticksLeft > 0) {
+        if (result == null) {
+            return true;
+        }
+        if (!scanning) {
+            ticksLeft -= ticks;
+        }
+        if (scanning || ticksLeft > 0) {
             refresh();
             return true;
         }
@@ -100,12 +115,24 @@ final class Highlight {
     }
 
     /**
-     * Highlights the protections that are around the player now.
+     * Highlights the protections that are around the player now, once they have been found.
      */
     void rescan() {
+        final int scan = ++latestScan;
+        scanning = true;
+        scanner.findNearby(viewer, query.radius(), nearby -> {
+            if (scan == latestScan) {
+                scanning = false;
+                apply(scanner.select(viewer, query, nearby));
+            }
+        });
+    }
+
+    private void apply(Scanner.Result found) {
+        final boolean first = result == null;
         ticksLeft = lifetimeTicks;
-        result = scanner.scan(viewer, query);
-        protections = new ArrayList<>(result.protections());
+        result = found;
+        protections = new ArrayList<>(found.protections());
         final Location location = viewer.getEyeLocation().getBlock().getLocation();
         if (anchor == null || !anchor.getWorld().equals(location.getWorld()) || anchor.distanceSquared(location) > MAX_ANCHOR_DISTANCE * MAX_ANCHOR_DISTANCE) {
             // Moving the existing displays would show them in the wrong place until the client's next tick
@@ -115,6 +142,9 @@ final class Highlight {
             replacedTicksLeft = REPLACED_TICKS;
         }
         refresh();
+        if (first) {
+            onStart.accept(found);
+        }
     }
 
     /**
@@ -159,6 +189,8 @@ final class Highlight {
     }
 
     void remove() {
+        // Ignore the current scan
+        latestScan++;
         displays.values().forEach(BlockDisplay::remove);
         displays.clear();
         replaced.forEach(BlockDisplay::remove);

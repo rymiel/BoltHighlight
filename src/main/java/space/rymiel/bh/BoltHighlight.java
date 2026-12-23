@@ -7,11 +7,13 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.popcraft.bolt.BoltAPI;
+import org.popcraft.bolt.BoltPlugin;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 public final class BoltHighlight extends JavaPlugin implements Listener {
     private static final int COOLDOWN_TICKS = 2 * 20;
@@ -32,7 +34,7 @@ public final class BoltHighlight extends JavaPlugin implements Listener {
         }
         saveDefaultConfig();
         this.settings = Settings.load(this.getConfig());
-        this.scanner = new Scanner(this.bolt);
+        this.scanner = new Scanner(this, getPlugin(BoltPlugin.class).getBolt());
         Objects.requireNonNull(getCommand("bolthighlight")).setExecutor(new HighlightCommand(this, this.settings));
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, this::tick, settings.tickInterval(), settings.tickInterval());
@@ -78,13 +80,13 @@ public final class BoltHighlight extends JavaPlugin implements Listener {
 
     /**
      * Replaces the current highlight of the player, if there is one.
+     *
+     * @param onStart called once the protections have been found, unless it's turned off before that
      */
-    Scanner.Result start(Player viewer, Query query) {
+    void start(Player viewer, Query query, Consumer<Scanner.Result> onStart) {
         clear(viewer);
         final int seconds = query.live() ? settings.liveInterval() : settings.duration();
-        final Highlight highlight = new Highlight(this, bolt, scanner, viewer, query, seconds * 20L);
-        highlights.put(viewer.getUniqueId(), highlight);
-        return highlight.result();
+        highlights.put(viewer.getUniqueId(), new Highlight(this, bolt, scanner, viewer, query, seconds * 20L, onStart));
     }
 
     /**
